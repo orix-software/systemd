@@ -1,0 +1,14 @@
+#!/bin/bash
+# The orixsdk package is not available on repo.orix.oric.org: bpm build
+# links with orixlibs/orixsdk/usr/lib/orix-sdk.lib, so take it from the
+# orix-sdk project next to this one.
+SDK_LIB=${SDK_LIB:-../orix-sdk/build/lib/orix-sdk.lib}
+
+if [ ! -f "$SDK_LIB" ]; then
+    echo "orix-sdk.lib not found ($SDK_LIB): build orix-sdk first or set SDK_LIB"
+    exit 1
+fi
+
+mkdir -p orixlibs/orixsdk/usr/lib
+cp "$SDK_LIB" orixlibs/orixsdk/usr/lib/orix-sdk.lib
+echo "orixlibs/orixsdk/usr/lib/orix-sdk.lib ready"

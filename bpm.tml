@@ -1,0 +1,39 @@
+[package]
+name = "systemd"
+version = "2026.4"
+authors = [ "nobody@nobody.fr",]
+license = "MIT OR Apache-2.0"
+edition = "2018"
+cpu = "6502"
+readme = ""
+repository = ""
+documentation = ""
+description = "Loads the banks of /etc/banks.cnf and runs /etc/autoboot at boot time"
+homepage = ""
+buildfolder = "build"
+packagetype = "tgz,opk"
+codetype = "rom"
+templatecode = "asm_rom_tpl"
+pathsrc = "src"
+oricutron_replace_autoboot_run = "True"
+asm_bin_tpl_version = "2024.4"
+asm_rom_tpl_version = "2024.4"
+orixsdk_version = "2023.3.0"
+default_github_action_version = "2025.4"
+default_generatedoc_version = "2026.4.8"
+orix_minimal_kernel_version = "2027.1"
+orix_run_pre_script = ""
+md2hlp = "yes"
+mike_management = "False"
+docsfolder = "mkdocs/docs/"
+enable_publish = "True"
+enable_build = "True"
+lib = "True"
+rom_compatible = "False"
+web_doc_command = "mkdocs build"
+
+[dependencies]
+
+[dynamiclibs]
+
+[srcfolders]
