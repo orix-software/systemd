@@ -2,3 +2,5 @@ bpmtmp/
 build
 orixlibs
 systemd.lib
+*.tgz
+*.orx

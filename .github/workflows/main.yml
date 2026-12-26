@@ -1,0 +1,125 @@
+name: build
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout systemd
+        uses: actions/checkout@v4
+        with:
+          path: systemd
+
+      - name: Checkout bpm
+        uses: actions/checkout@v4
+        with:
+          repository: orix-software/bpm
+          path: bpm
+
+      # Change the key to use a newer cc65
+      - name: Cache cc65 and zx02
+        id: cache-tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            cc65
+            zx02
+          key: systemd-tools-ubuntu-24.04-1
+
+      # zx02 is needed by bpm to build the .orx package (not available with apt-get)
+      - name: Compile cc65 and zx02
+        if: steps.cache-tools.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/cc65/cc65.git
+          git clone --depth 1 https://github.com/dmsc/zx02.git
+          make -C cc65 -j"$(nproc)" > /dev/null
+          make -C zx02
+
+      - name: Install the tools
+        run: |
+          pip install -r bpm/requirements.txt
+          mkdir -p ~/bin
+          install -m 755 bpm/src/bpm ~/bin/bpm
+          echo "CC65_HOME=${GITHUB_WORKSPACE}/cc65" >> "$GITHUB_ENV"
+          { echo ~/bin; echo "${GITHUB_WORKSPACE}/cc65/bin"; echo "${GITHUB_WORKSPACE}/zx02/build"; } >> "$GITHUB_PATH"
+
+      # Without --replace-for-new-project, bpm asks a question for each plugin : no keyboard here
+      - name: Install the plugins of bpm
+        working-directory: systemd
+        run: |
+          cl65 -V
+          which zx02
+          bpm --force-update --replace-for-new-project < /dev/null
+
+      # bpm always returns 0 : the ROM (one bank : 16384 bytes) and the packages are checked here.
+      # Without zx02, bpm does not build the .orx (package used by apt on Orix)
+      - name: Build the ROM and the packages
+        working-directory: systemd
+        run: |
+          VERSION=$(cat VERSION)
+          if ! grep -q "^version = \"$VERSION\"" bpm.tml; then
+            echo "::error::VERSION and bpm.tml do not have the same version"
+            exit 1
+          fi
+          bpm --disable-check-update install < /dev/null
+          bpm --disable-check-update build < /dev/null 2>&1 | tee "$RUNNER_TEMP/build.log"
+          ROM=build/usr/share/systemd/$VERSION/systemd.rom
+          if grep -q "Error" "$RUNNER_TEMP/build.log" || [ ! -f "$ROM" ] || [ "$(stat -c %s "$ROM")" != 16384 ]; then
+            echo "::error::The ROM is not built"
+            exit 1
+          fi
+          bpm --disable-check-update package < /dev/null
+          for PACKAGE in systemd.tgz systemd.orx; do
+            if [ ! -s "$PACKAGE" ]; then
+              echo "::error::$PACKAGE is not built"
+              exit 1
+            fi
+          done
+
+      - name: Upload the ROM and the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: systemd
+          path: |
+            systemd/build/usr/share/systemd/
+            systemd/systemd.tgz
+            systemd/systemd.orx
+          if-no-files-found: error
+
+      # main, master : official repo. develop : alpha repo
+      - name: Publish
+        if: github.event_name == 'push'
+        working-directory: systemd
+        env:
+          BPM_PUBLISH_KEY: ${{ secrets.HASH }}
+        run: |
+          if [ -z "$BPM_PUBLISH_KEY" ]; then
+            echo "::warning::Not published : the secret HASH is not defined"
+            exit 0
+          fi
+          case "$GITHUB_REF_NAME" in
+            main|master) REPO=--official ;;
+            *)           REPO=--alpha ;;
+          esac
+          bpm --disable-check-update publish $REPO < /dev/null 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          # bpm always returns 0 : check its messages
+          if ! grep -q "Packages.zx2 updated" "$RUNNER_TEMP/publish.log"; then
+            echo "::error::The .orx package is not published"
+            exit 1
+          fi
+          if grep -q "is already published" "$RUNNER_TEMP/publish.log"; then
+            echo "::warning::This version was already published : change the version in bpm.tml and VERSION to publish the new ROM"
+          fi
